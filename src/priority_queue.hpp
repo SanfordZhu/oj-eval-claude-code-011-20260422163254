@@ -6,75 +6,138 @@
 #include "exceptions.hpp"
 
 namespace sjtu {
-/**
- * @brief a container like std::priority_queue which is a heap internal.
- * **Exception Safety**: The `Compare` operation might throw exceptions for certain data.
- * In such cases, any ongoing operation should be terminated, and the priority queue should be restored to its original state before the operation began.
- */
+
 template<typename T, class Compare = std::less<T>>
 class priority_queue {
+private:
+	struct Node {
+		T data;
+		Node *left, *right;
+		int dist; // null path length (s-value)
+		Node(const T &d) : data(d), left(nullptr), right(nullptr), dist(0) {}
+	};
+
+	Node *root;
+	size_t sz;
+	Compare cmp;
+
+	int get_dist(Node *x) const {
+		return x ? x->dist : -1;
+	}
+
+	// Merge two leftist heaps. Returns the merged root.
+	// Exception safety: if Compare throws, no nodes are modified
+	// because pointer assignments only happen after recursive calls return.
+	Node *merge_nodes(Node *a, Node *b) {
+		if (!a) return b;
+		if (!b) return a;
+		if (cmp(a->data, b->data)) {
+			std::swap(a, b);
+		}
+		// a is the root (larger value for max-heap)
+		a->right = merge_nodes(a->right, b);
+		if (get_dist(a->left) < get_dist(a->right)) {
+			std::swap(a->left, a->right);
+		}
+		a->dist = get_dist(a->right) + 1;
+		return a;
+	}
+
+	Node *copy_nodes(Node *x) {
+		if (!x) return nullptr;
+		Node *p = new Node(x->data);
+		p->left = copy_nodes(x->left);
+		p->right = copy_nodes(x->right);
+		p->dist = x->dist;
+		return p;
+	}
+
+	void clear_nodes(Node *x) {
+		if (!x) return;
+		clear_nodes(x->left);
+		clear_nodes(x->right);
+		delete x;
+	}
+
 public:
-	/**
-	 * @brief default constructor
-	 */
-	priority_queue() {}
+	priority_queue() : root(nullptr), sz(0) {}
 
-	/**
-	 * @brief copy constructor
-	 * @param other the priority_queue to be copied
-	 */
-	priority_queue(const priority_queue &other) {}
+	priority_queue(const priority_queue &other) : root(nullptr), sz(other.sz) {
+		root = copy_nodes(other.root);
+	}
 
-	/**
-	 * @brief deconstructor
-	 */
-	~priority_queue() {}
+	~priority_queue() {
+		clear_nodes(root);
+	}
 
-	/**
-	 * @brief Assignment operator
-	 * @param other the priority_queue to be assigned from
-	 * @return a reference to this priority_queue after assignment
-	 */
-	priority_queue &operator=(const priority_queue &other) {}
+	priority_queue &operator=(const priority_queue &other) {
+		if (this != &other) {
+			clear_nodes(root);
+			root = copy_nodes(other.root);
+			sz = other.sz;
+		}
+		return *this;
+	}
 
-	/**
-	 * @brief get the top element of the priority queue.
-	 * @return a reference of the top element.
-	 * @throws container_is_empty if empty() returns true
-	 */
-	const T & top() const {}
+	const T &top() const {
+		if (!root) throw container_is_empty();
+		return root->data;
+	}
 
-	/**
-	 * @brief push new element to the priority queue.
-	 * @param e the element to be pushed
-	 */
-	void push(const T &e) {}
+	void push(const T &e) {
+		Node *new_node = new Node(e);
+		try {
+			root = merge_nodes(root, new_node);
+			++sz;
+		} catch (...) {
+			delete new_node;
+			throw;
+		}
+	}
 
-	/**
-	 * @brief delete the top element from the priority queue.
-	 * @throws container_is_empty if empty() returns true
-	 */
-	void pop() {}
+	void pop() {
+		if (!root) throw container_is_empty();
+		Node *old_root = root;
+		try {
+			root = merge_nodes(root->left, root->right);
+			--sz;
+			delete old_root;
+		} catch (...) {
+			// merge_nodes threw; root still points to old_root
+			// since the assignment never happened. Restore sz.
+			root = old_root;
+			throw;
+		}
+	}
 
-	/**
-	 * @brief return the number of elements in the priority queue.
-	 * @return the number of elements.
-	 */
-	size_t size() const {}
+	size_t size() const {
+		return sz;
+	}
 
-	/**
-	 * @brief check if the container is empty.
-	 * @return true if it is empty, false otherwise.
-	 */
-	bool empty() const {}
+	bool empty() const {
+		return sz == 0;
+	}
 
-	/**
-	 * @brief merge another priority_queue into this one.
-	 * The other priority_queue will be cleared after merging.
-	 * The complexity is at most O(logn).
-	 * @param other the priority_queue to be merged.
-	 */
-	void merge(priority_queue &other) {}
+	void merge(priority_queue &other) {
+		if (this == &other) return;
+		if (other.empty()) return;
+
+		Node *old_root = root;
+		Node *other_root = other.root;
+		size_t other_sz = other.sz;
+
+		try {
+			root = merge_nodes(root, other.root);
+			sz += other.sz;
+			other.root = nullptr;
+			other.sz = 0;
+		} catch (...) {
+			root = old_root;
+			other.root = other_root;
+			other.sz = other_sz;
+			throw;
+		}
+	}
 };
 
 }
